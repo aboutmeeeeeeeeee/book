@@ -20,7 +20,7 @@ button{cursor:pointer;border:1px solid var(--line);background:var(--page);border
 input,textarea{width:100%;background:var(--page);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
 label{display:block;margin:10px 0 0;font-size:.9rem}
 #status{min-height:1.6em;font-size:.85rem}
-#shelf{display:flex;flex-wrap:wrap;align-items:flex-end;min-height:236px;padding:0 14px;row-gap:0;column-gap:3px;border:12px solid var(--wood);background:repeating-linear-gradient(transparent 0 220px,var(--wood) 220px 236px)}
+.shelf{display:flex;flex-wrap:wrap;align-items:flex-end;min-height:236px;padding:0 14px;row-gap:0;column-gap:3px;border:12px solid var(--wood);background:repeating-linear-gradient(transparent 0 220px,var(--wood) 220px 236px)}
 .spine{height:220px;margin-bottom:16px;padding:12px 0;border:0;border-radius:3px 3px 0 0;color:#fff;writing-mode:vertical-rl;overflow:hidden;white-space:nowrap;box-shadow:inset 4px 0 6px #fff3,inset -5px 0 8px #0005;letter-spacing:.15em}
 .spine:hover,.spine:focus-visible{transform:translateY(-8px)}
 #empty{align-self:center;margin:auto;text-align:center}
@@ -40,13 +40,16 @@ blockquote button{display:block;font-size:.8rem;padding:0 8px;margin-top:4px}
 #covers img{width:100%;aspect-ratio:2/3;object-fit:contain}
 #cover.img{background-size:cover!important;background-position:center!important}
 #cover.img>*{visibility:hidden}
+h2.case{font-size:1.1rem;margin:20px 0 6px}
+.spine.img{color:transparent;box-shadow:none;background-size:100% 100%!important;padding:0}
+select{font:inherit;color:inherit;width:100%;background:var(--page);padding:6px}
 </style>
 </head>
 <body>
 <main>
-<header><h1>我的書櫃</h1><button id="addBtn" disabled>新增一本書</button></header>
+<header><h1>我的書櫃</h1><span><button id="newCase">新增書櫃</button> <button id="addBtn" disabled>新增一本書</button></span></header>
 <div id="status">正在打開書櫃…</div>
-<div id="shelf"></div>
+<div id="cases"></div>
 </main>
 
 <dialog id="addDlg">
@@ -54,6 +57,7 @@ blockquote button{display:block;font-size:.8rem;padding:0 8px;margin-top:4px}
 <label>書名<input id="t" required maxlength="40"></label>
 <label>作者<input id="a" maxlength="40"></label>
 <p><button type="button" id="find">搜尋書封</button> <span id="picked"></span></p>
+<label>放在哪個書櫃<select id="where"></select></label>
 <label>書皮顏色<input id="c" type="color" value="#2f5d62"></label>
 
 <div class="row"><button type="button" id="cancel">取消</button><button>放上書櫃</button></div>
@@ -69,7 +73,11 @@ blockquote button{display:block;font-size:.8rem;padding:0 8px;margin-top:4px}
 <label>喜歡的句子<textarea id="q" rows="3"></textarea></label>
 <button id="addQ">收藏這句</button>
 <div id="quotes"></div>
-<p><button id="change">換書封</button></p>
+<p><button id="change">搜尋書封</button> <a id="web" target="_blank" rel="noopener">用 Google 找封面</a></p>
+<p><button id="paste">貼上封面</button> <span id="pasteMsg" role="status"></span></p>
+<label>上傳封面圖（存好的圖或截圖）<input type="file" id="coverFile" accept="image/*"></label>
+<label>上傳書背照片（拍直的，裁到只剩書背）<input type="file" id="spineFile" accept="image/*"></label>
+<label>移到書櫃<select id="move"></select></label>
 <div class="row"><button id="del">移除這本書</button><button id="close">闔上</button></div>
 </div>
 </div>
@@ -85,16 +93,63 @@ const $=id=>document.getElementById(id);
 const KEY="bookshelf";
 let books=[],cur=null,col=null,chain=Promise.resolve(),armed=false;
 
+const MAIN="我的書櫃";
+let cases=[MAIN];
+try{const c=JSON.parse(localStorage.getItem("bookshelves"));if(c&&c.length)cases=c}catch(e){}
+function options(el,val){el.textContent="";cases.forEach(n=>el.add(new Option(n,n)));el.value=val||MAIN}
 function render(){
-  const s=$("shelf");s.textContent="";
-  books.sort((x,y)=>x.at-y.at).forEach(b=>{
-    const e=document.createElement("button");
-    e.className="spine";e.textContent=b.title;
-    e.style.background=b.color;e.style.width=(b.w||46)+"px";e.style.height=(b.h||200)+"px";
-    e.onclick=()=>open(b);s.append(e);
+  const root=$("cases");root.textContent="";
+  books.sort((x,y)=>x.at-y.at);
+  cases.forEach(name=>{
+    const h=document.createElement("h2"),s=document.createElement("div");
+    h.className="case";h.textContent=name;s.className="shelf";root.append(h,s);
+    const mine=books.filter(b=>(cases.includes(b.shelf)?b.shelf:MAIN)===name);
+    mine.forEach(b=>{
+      const e=document.createElement("button");
+      e.className="spine";e.textContent=b.title;e.style.background=b.color;
+      e.style.height=(b.h||200)+"px";e.style.width=(b.w||46)+"px";
+      if(b.spine){e.classList.add("img");e.style.background=`url(${JSON.stringify(b.spine)})`;e.style.width=Math.round(Math.min(100,Math.max(18,(b.h||200)*b.ratio)))+"px"}
+      e.onclick=()=>open(b);s.append(e);
+    });
+    if(!mine.length){const p=document.createElement("p");p.id="empty";p.textContent="這個書櫃還是空的。";s.append(p)}
   });
-  if(!books.length){const p=document.createElement("p");p.id="empty";p.textContent="書櫃還是空的，按「新增一本書」放第一本上來。";s.append(p)}
 }
+$("newCase").onclick=()=>{
+  const n=(prompt("新書櫃的名稱")||"").trim();
+  if(!n||cases.includes(n))return;
+  cases.push(n);
+  try{localStorage.setItem("bookshelves",JSON.stringify(cases))}catch(e){$("status").textContent="書櫃沒有儲存成功。"}
+  render();
+};
+async function shrink(f,width){
+  const m=await createImageBitmap(f),c=document.createElement("canvas");
+  c.width=Math.min(width,m.width);c.height=Math.round(c.width*m.height/m.width);
+  c.getContext("2d").drawImage(m,0,0,c.width,c.height);
+  return {img:c.toDataURL("image/jpeg",.75),ratio:m.width/m.height};
+}
+function upload(id,width,apply){
+  $(id).onchange=async()=>{
+    const f=$(id).files[0];if(!f)return;
+    try{apply(cur,await shrink(f,width));save(cur);paint(cur);render()}
+    catch(e){alert("這張圖片讀不到，請換一張。")}
+    $(id).value="";
+  };
+}
+upload("coverFile",400,(b,r)=>b.cover=r.img);
+upload("spineFile",120,(b,r)=>{b.spine=r.img;b.ratio=r.ratio});
+$("paste").onclick=async()=>{
+  const b=cur,msg=$("pasteMsg");msg.textContent="";
+  try{
+    for(const item of await navigator.clipboard.read()){
+      const type=item.types.find(t=>t.startsWith("image/"));
+      if(!type)continue;
+      b.cover=(await shrink(await item.getType(type),400)).img;
+      save(b);paint(b);return;
+    }
+    msg.textContent="剪貼簿裡沒有圖片，請先在圖片上長按「拷貝」。";
+  }catch(e){msg.textContent="貼不上，請改用下面的上傳。"}
+};
+$("move").onchange=()=>{cur.shelf=$("move").value;save(cur);render()};
 function save(b,remove){
   const copy=JSON.parse(JSON.stringify(b));
   chain=chain.then(async()=>{
@@ -113,9 +168,9 @@ function quotes(){
   });
 }
 function open(b){
-  cur=b;armed=false;$("del").textContent="移除這本書";
+  cur=b;armed=false;$("pasteMsg").textContent="";$("del").textContent="移除這本書";
   $("ct").textContent=b.title;$("ca").textContent=b.author;
-  paint(b);
+  paint(b);options($("move"),b.shelf);$("web").href="https://www.google.com/search?tbm=isch&q="+encodeURIComponent(b.title+" 書封");
   $("start").value=b.start;$("end").value=b.end;$("q").value="";
   quotes();$("bookDlg").showModal();
 }
@@ -126,11 +181,11 @@ $("del").onclick=()=>{
   books=books.filter(b=>b!==cur);save(cur,true);$("bookDlg").close();render();
 };
 $("close").onclick=()=>$("bookDlg").close();
-$("addBtn").onclick=()=>{chosen="";size={w:46,h:200};$("picked").textContent="";$("addForm").reset();$("addDlg").showModal()};
+$("addBtn").onclick=()=>{chosen="";size={w:46,h:200};options($("where"));$("picked").textContent="";$("addForm").reset();$("addDlg").showModal()};
 $("cancel").onclick=()=>$("addDlg").close();
 $("addForm").onsubmit=()=>{
   const title=$("t").value.trim();if(!title)return;
-  const b={id:"b"+Date.now(),at:Date.now(),title,author:$("a").value.trim(),color:$("c").value,cover:chosen,...size,start:"",end:"",quotes:[]};
+  const b={id:"b"+Date.now(),at:Date.now(),title,author:$("a").value.trim(),color:$("c").value,shelf:$("where").value,cover:chosen,...size,start:"",end:"",quotes:[]};
   books.push(b);save(b);render();
 };
 
